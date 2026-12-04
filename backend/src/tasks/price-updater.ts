@@ -173,6 +173,7 @@ class PriceUpdater {
       await this.$updatePrice();
       if (this.historyInserted === false && config.DATABASE.ENABLED === true) {
         await this.$insertHistoricalPrices();
+        await PricesRepository.$updatePricesGranularityAndSource();
       }
       if (this.additionalCurrenciesHistoryInserted === false && config.DATABASE.ENABLED === true && config.FIAT_PRICE.API_KEY && !this.additionalCurrenciesHistoryRunning) {
         await this.$insertMissingAdditionalPrices();
@@ -278,7 +279,7 @@ class PriceUpdater {
       // Save everything in db
       try {
         const now = Math.floor(new Date().getTime() / 1000);
-        await PricesRepository.$savePrices(now - now % 3600, this.latestPrices);
+        await PricesRepository.$savePrices(now - now % 3600, this.latestPrices, { granularity: 'hourly', source: 'live' });
       } catch (e) {
         logger.err(`Cannot save latest prices into db. The next historical backfill will fill this hour. Reason: ${(e instanceof Error ? e.message : e)}`);
       }
@@ -327,7 +328,7 @@ class PriceUpdater {
         break;
       }
       prices.USD = price['c'];
-      await PricesRepository.$savePrices(price['ct'], prices);
+      await PricesRepository.$savePrices(price['ct'], prices, { granularity: 'weekly', source: 'backfill' });
       ++insertedCount;
     }
     if (insertedCount > 0) {
@@ -403,7 +404,7 @@ class PriceUpdater {
         }
         prices[currency] = Math.round(getMedian(grouped[time][currency]));
       }
-      await PricesRepository.$savePrices(parseInt(time, 10), prices);
+      await PricesRepository.$savePrices(parseInt(time, 10), prices, { granularity: type === 'day' ? 'daily' : 'hourly', source: 'backfill' });
       ++totalInserted;
     }
 

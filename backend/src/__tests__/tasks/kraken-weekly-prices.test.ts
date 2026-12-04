@@ -64,7 +64,7 @@ describe('Kraken weekly price history', () => {
     await new KrakenApi().$insertHistoricalPrice();
 
     expect(PricesRepository.$savePrices).toHaveBeenCalledTimes(2);
-    expect(PricesRepository.$savePrices).toHaveBeenCalledWith(T0, expect.objectContaining({ USD: '97864.0' }));
+    expect(PricesRepository.$savePrices).toHaveBeenCalledWith(T0, expect.objectContaining({ USD: '97864.0' }), { granularity: 'weekly', source: 'backfill' });
     expect(PricesRepository.$updateMainCurrencyPrices).not.toHaveBeenCalled();
   });
 

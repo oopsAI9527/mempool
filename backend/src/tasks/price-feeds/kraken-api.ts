@@ -136,7 +136,7 @@ class KrakenApi implements PriceFeed {
         delete priceHistory[time];
         continue;
       }
-      await PricesRepository.$savePrices(parseInt(time, 10), priceHistory[time]);
+      await PricesRepository.$savePrices(parseInt(time, 10), priceHistory[time], { granularity: 'weekly', source: 'backfill' });
     }
 
     if (Object.keys(priceHistory).length > 0) {

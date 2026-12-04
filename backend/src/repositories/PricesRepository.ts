@@ -164,11 +164,20 @@ export const MAX_PRICES = {
   ZAR: 10000000000,
 };
 
+export interface Classification {
+  granularity: 'weekly' | 'daily' | 'hourly';
+  source: 'backfill' | 'live' | 'canonical';
+}
+
+interface ClassifiedTimes extends Classification {
+  times: number[];
+}
+
 const MAIN_CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'CHF', 'AUD', 'JPY'];
 const ADDITIONAL_CURRENCIES = ['BGN', 'BRL', 'CNY', 'CZK', 'DKK', 'HKD', 'HRK', 'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'KRW', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'RON', 'RUB', 'SEK', 'SGD', 'THB', 'TRY', 'ZAR'];
 
 class PricesRepository {
-  public async $savePrices(time: number, prices: ApiPrice): Promise<void> {
+  public async $savePrices(time: number, prices: ApiPrice, classification?: Classification): Promise<void> {
     if (prices.USD === -1) {
       // Some historical price entries have no USD prices, so we just ignore them to avoid future UX issues
       // As of today there are only 4 (on 2013-09-05, 2013-0909, 2013-09-12 and 2013-09-26) so that's fine
@@ -184,21 +193,33 @@ class PricesRepository {
     }
 
     try {
+      let query: string;
+      let params: any[];
+      const mainCurrencies = [
+        prices.USD, prices.EUR, prices.GBP, prices.CAD, prices.CHF, prices.AUD, prices.JPY
+      ];
+      const extraCurrencies = [
+        prices.BGN, prices.BRL, prices.CNY, prices.CZK, prices.DKK, prices.HKD,
+        prices.HRK, prices.HUF, prices.IDR, prices.ILS, prices.INR, prices.ISK,
+        prices.KRW, prices.MXN, prices.MYR, prices.NOK, prices.NZD, prices.PHP,
+        prices.PLN, prices.RON, prices.RUB, prices.SEK, prices.SGD, prices.THB,
+        prices.TRY, prices.ZAR
+      ];
+      const classificationArr = [classification?.granularity ?? null, classification?.source ?? null];
       if (!config.FIAT_PRICE.API_KEY) { // Store only the 7 main currencies
-          await DB.query(`
-          INSERT INTO prices(time,             USD, EUR, GBP, CAD, CHF, AUD, JPY)
-          VALUE             (FROM_UNIXTIME(?), ?,   ?,   ?,   ?,   ?,   ?,   ?  )`,
-          [time, prices.USD, prices.EUR, prices.GBP, prices.CAD, prices.CHF, prices.AUD, prices.JPY]
-        );
+        query = `
+          INSERT INTO prices(time, granularity,  source, USD, EUR, GBP, CAD, CHF, AUD, JPY)
+          VALUE  (FROM_UNIXTIME(?), ?,            ?,      ?,   ?,   ?,   ?,   ?,   ?,   ?  )
+        `;
+        params = [time, ...classificationArr, ...mainCurrencies];
       } else { // Store all 7 main currencies + all the currencies obtained with the external API
-        await DB.query(`
-          INSERT INTO prices(time,             USD, EUR, GBP, CAD, CHF, AUD, JPY, BGN, BRL, CNY, CZK, DKK, HKD, HRK, HUF, IDR, ILS, INR, ISK, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, RUB, SEK, SGD, THB, TRY, ZAR)
-          VALUE             (FROM_UNIXTIME(?), ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?  , ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?  , ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?  , ?  )`,
-          [time, prices.USD, prices.EUR, prices.GBP, prices.CAD, prices.CHF, prices.AUD, prices.JPY, prices.BGN, prices.BRL, prices.CNY, prices.CZK, prices.DKK,
-                prices.HKD, prices.HRK, prices.HUF, prices.IDR, prices.ILS, prices.INR, prices.ISK, prices.KRW, prices.MXN, prices.MYR, prices.NOK, prices.NZD,
-                prices.PHP, prices.PLN, prices.RON, prices.RUB, prices.SEK, prices.SGD, prices.THB, prices.TRY, prices.ZAR]
-        );
+        query = `
+          INSERT INTO prices(time,             granularity, source,  USD, EUR, GBP, CAD, CHF, AUD, JPY, BGN, BRL, CNY, CZK, DKK, HKD, HRK, HUF, IDR, ILS, INR, ISK, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, RUB, SEK, SGD, THB, TRY, ZAR)
+          VALUE             (FROM_UNIXTIME(?), ?,           ?,       ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?  , ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?,   ?  , ?  )
+        `;
+        params = [time, ...classificationArr, ...mainCurrencies, ...extraCurrencies];
       }
+      await DB.query(query, params);
     } catch (e) {
       logger.err(`Cannot save exchange rate into db. Reason: ` + (e instanceof Error ? e.message : e));
       throw e;
@@ -242,6 +263,7 @@ class PricesRepository {
       const derived = derivedMainCurrencies.filter(currency => MAIN_CURRENCIES.includes(currency) && !currencies.includes(currency));
       assignments.push(...derived.concat(ADDITIONAL_CURRENCIES).map(currency => `${currency} = -1`));
     }
+    assignments.push(`source = 'backfill'`);
     try {
       await DB.query(`
         UPDATE prices
@@ -563,6 +585,68 @@ class PricesRepository {
       logger.err(`Cannot fetch historical prices from the db. Reason ${e instanceof Error ? e.message : e}`);
       return null;
     }
+  }
+
+  /** @asyncSafe */
+  public async $updatePricesGranularityAndSource(): Promise<void> {
+    try {
+      const batchSize = 1000;
+      const [rows]: any[] = await DB.query(`
+        SELECT UNIX_TIMESTAMP(time) AS time, granularity
+        FROM prices
+        ORDER BY time
+      `);
+
+      let updated = 0;
+      for (const group of Object.values(this.classifyTimesMissingGranularity(rows))) {
+        for (let i = 0; i < group.times.length; i += batchSize) {
+          const times = group.times.slice(i, i + batchSize);
+          await DB.query(`
+            UPDATE prices
+            SET granularity = ?, source = COALESCE(source, ?)
+            WHERE granularity IS NULL AND UNIX_TIMESTAMP(time) IN (?)`,
+            [group.granularity, group.source, times]
+          );
+          updated += times.length;
+        }
+      }
+
+      if (updated > 0) {
+        logger.notice(`Set the granularity of ${updated} rows in prices`, logger.tags.mining);
+      }
+    } catch (e) {
+      logger.err(`Cannot set the granularity and source of prices in the db. Reason: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  private classifyTimesMissingGranularity(rows: { time: number, granularity: string | null }[]): Record<Classification['granularity'], ClassifiedTimes> {
+    const groups: Record<Classification['granularity'], ClassifiedTimes> = {
+      weekly: { granularity: 'weekly', source: 'backfill', times: [] },
+      daily: { granularity: 'daily', source: 'backfill', times: [] },
+      hourly: { granularity: 'hourly', source: 'live', times: [] },
+    };
+    if (rows.length < 2) {
+      return groups;
+    }
+
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].granularity !== null) {
+        continue;
+      }
+      const secondsToNeighbour = i < rows.length - 1 ? rows[i + 1].time - rows[i].time : rows[i].time - rows[i - 1].time;
+      groups[this.getGranularityFromGap(secondsToNeighbour)].times.push(rows[i].time);
+    }
+    return groups;
+  }
+
+  private getGranularityFromGap(seconds: number): Classification['granularity'] {
+    if (seconds <= 3600) {
+      return 'hourly';
+    }
+    if (seconds <= 86400) {
+      return 'daily';
+    }
+    return 'weekly';
   }
 }
 

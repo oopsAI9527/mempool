@@ -43,4 +43,10 @@ describe('Hourly price row timestamp', () => {
   test('is the current hour when saved just before the next one', async () => {
     expect(await saveAt(HOUR - 1)).toBe(T0);
   });
+
+  test('is saved as an hourly live row', async () => {
+    await saveAt(5);
+
+    expect((PricesRepository.$savePrices as jest.Mock).mock.calls[0][2]).toEqual({ granularity: 'hourly', source: 'live' });
+  });
 });

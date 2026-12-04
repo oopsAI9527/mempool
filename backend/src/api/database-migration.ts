@@ -8,7 +8,7 @@ import { INDEXING_PRESETS } from '../repositories/FlagValueRepository';
 import { RowDataPacket } from 'mysql2';
 
 class DatabaseMigration {
-  private static currentVersion = 116;
+  private static currentVersion = 117;
   private queryTimeout = 3600_000;
   private statisticsAddedIndexed = false;
   private uniqueLogs: string[] = [];
@@ -1297,6 +1297,12 @@ class DatabaseMigration {
         }
       }
       await this.updateToSchemaVersion(116);
+    }
+
+    if (databaseSchemaVersion < 117) {
+      await this.$executeQuery('ALTER TABLE `prices` ADD granularity enum("weekly", "daily", "hourly") NULL DEFAULT NULL');
+      await this.$executeQuery('ALTER TABLE `prices` ADD source enum("backfill", "live", "canonical") NULL DEFAULT NULL');
+      await this.updateToSchemaVersion(117);
     }
   }
 
