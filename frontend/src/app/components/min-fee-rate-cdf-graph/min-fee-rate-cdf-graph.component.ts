@@ -94,8 +94,8 @@ export class MinFeeRateCdfGraphComponent implements OnInit, OnDestroy {
     this.route.fragment
       .pipe(takeUntil(this.destroy$))
       .subscribe((fragment) => {
-        if (MIN_FEE_RATE_TIMESPANS.indexOf(fragment) > -1) {
-          this.radioGroupForm.controls.dateSpan.setValue(fragment, { emitEvent: false });
+        if (MIN_FEE_RATE_TIMESPANS.indexOf(fragment) > -1 && this.radioGroupForm.controls.dateSpan.value !== fragment) {
+          this.radioGroupForm.controls.dateSpan.setValue(fragment);
         }
       });
 
