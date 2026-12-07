@@ -1711,21 +1711,22 @@ class BlocksRepository {
 
   /**
    * Counts exactly what $getMinFeeRatesByDay publishes, so it can never promise a
-   * period the series does not cover.
+   * period the series does not cover. `firstDay` is the oldest published day: later than
+   * MIN_FEE_RATE_START_TIMESTAMP when `blocks` is not indexed back that far.
    * @asyncSafe
    */
-  public async $getMinFeeRateDayCount(): Promise<number> {
+  public async $getMinFeeRateCoverage(): Promise<{ count: number, firstDay: number | null }> {
     try {
       const [rows]: any[] = await DB.query(`${this.minFeeRateDaysCte(`FLOOR(? / 86400)`, `,
           COUNT(min_fee_rate) AS rated`)}
-        SELECT COUNT(*) AS count
+        SELECT COUNT(*) AS count, CAST(MIN(utcDay) * 86400 AS SIGNED) AS firstDay
         FROM days
         WHERE ${BlocksRepository.MIN_FEE_RATE_DAY_IS_COMPLETE}
           AND rated > 0
           AND utcDay >= FLOOR(? / 86400)
           AND utcDay < FLOOR(? / 86400)
       `, [MIN_FEE_RATE_START_TIMESTAMP, MIN_FEE_RATE_START_TIMESTAMP, this.currentUtcDayStart()]);
-      return rows[0]?.count || 0;
+      return { count: rows[0]?.count || 0, firstDay: rows[0]?.firstDay ?? null };
     } catch (e) {
       logger.err(`Cannot count minimum fee rate days. Reason: ` + (e instanceof Error ? e.message : e));
       throw e;

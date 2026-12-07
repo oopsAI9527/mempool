@@ -304,10 +304,13 @@ class MiningRoutes {
       const minFeeRates = await mining.$getMinFeeRates(req.params.interval);
       // Unfiltered count, like every other route here: it feeds the frontend's period
       // button guards, which need the full history to know which periods exist.
-      const dayCount = await BlocksRepository.$getMinFeeRateDayCount();
+      const coverage = await BlocksRepository.$getMinFeeRateCoverage();
       res.header('Pragma', 'public');
       res.header('Cache-control', 'public');
-      res.header('X-total-count', dayCount.toString());
+      res.header('X-total-count', coverage.count.toString());
+      if (coverage.firstDay !== null) {
+        res.header('X-Coverage-Start', coverage.firstDay.toString());
+      }
       res.setHeader('Expires', new Date(Date.now() + 1000 * 60).toUTCString());
       res.json(minFeeRates);
     } catch (e) {

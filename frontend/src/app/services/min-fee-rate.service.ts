@@ -23,6 +23,9 @@ export const MIN_FEE_RATE_TIMESPAN_MIN_DAYS: Record<string, number> = {
 
 export const THRESHOLD_GRAB_RADIUS = 6;
 
+// Core 30.0 lowered the default minrelaytxfee to 0.1 sat/vB on this date (backend: min-fee-rate.ts).
+export const MIN_FEE_RATE_START_TIMESTAMP = Date.UTC(2025, 9, 10) / 1000;
+
 @Injectable({ providedIn: 'root' })
 export class MinFeeRateService {
   constructor(private apiService: ApiService) {}
@@ -35,6 +38,13 @@ export class MinFeeRateService {
   // series has no button for yet. Over the whole history it returns what 'all' does.
   fitTimespan(timespan: string, dayCount: number): string {
     return dayCount < (MIN_FEE_RATE_TIMESPAN_MIN_DAYS[timespan] ?? 0) ? 'all' : timespan;
+  }
+
+  // The oldest published day, when it is later than the metric's start date because the
+  // backend has not indexed blocks back that far. Null when the history is complete.
+  getCoverageStart(response: HttpResponse<MinFeeRateDay[]>): number | null {
+    const firstDay = parseInt(response.headers.get('x-coverage-start'), 10);
+    return firstDay > MIN_FEE_RATE_START_TIMESTAMP ? firstDay : null;
   }
 
   getPercentBelow(data: MinFeeRateDay[], threshold: number): number {

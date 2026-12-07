@@ -47,6 +47,8 @@
     </form>
   </div>
 
+  <div class="coverage-note" *ngIf="coverageStart" i18n="mining.min-fee-rate.coverage-start">Data available since {{ coverageStart * 1000 | date:'yyyy-MM-dd':'UTC' }}</div>
+
 
   <div class="chart" *browserOnly echarts [initOpts]="chartInitOptions" [options]="chartOptions"
     (chartInit)="onChartInit($event)" [style]="{opacity: isLoading ? 0.5 : 1}">

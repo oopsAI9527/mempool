@@ -53,6 +53,7 @@ export class MinFeeRateGraphComponent implements OnInit, OnDestroy {
   statsObservable$: Observable<any>;
   isLoading = true;
   timespan = '';
+  coverageStart: number | null = null;
   chartInstance: any = undefined;
 
   data: MinFeeRateDay[] = [];
@@ -119,6 +120,7 @@ export class MinFeeRateGraphComponent implements OnInit, OnDestroy {
             }),
             map((response) => {
               const dayCount = parseInt(response.headers.get('x-total-count'), 10);
+              this.coverageStart = this.minFeeRateService.getCoverageStart(response);
               const fitted = this.minFeeRateService.fitTimespan(timespan, dayCount);
               if (fitted !== timespan) {
                 this.radioGroupForm.controls.dateSpan.setValue(fitted, { emitEvent: false });
