@@ -1748,23 +1748,12 @@ class BlocksRepository {
       blocksClaimed = batch.length;
       for (const row of batch) {
         try {
-          let transactions: MempoolTransactionExtended[] | undefined;
-          if (config.MEMPOOL.BACKEND === 'esplora') {
-            transactions = (await bitcoinApi.$getTxsForBlock(row.hash, true)).map(tx => transactionUtils.extendMempoolTransaction(tx));
-          }
-          if (!transactions) {
-            const block = await bitcoinClient.getBlock(row.hash, 2);
-            // Core omits fee without undo data. Failing leaves the block uncomputed, so its
-            // day is withheld instead of published from a subset of the block.
-            transactions = block.tx.map((tx, index) => {
-              if (index > 0 && tx.fee === undefined) {
-                throw new Error(`missing transaction fee data`);
-              }
-              tx.fee = (tx.fee ?? 0) * 100_000_000;
-              return tx;
-            });
-          }
-          if (!transactions?.length) {
+          // Both backends, so prevouts and sigop costs are present when sizing the template.
+          // A block whose inputs cannot be resolved throws and stays uncomputed, so its day
+          // is withheld instead of published from a subset of the block.
+          const transactions: MempoolTransactionExtended[] = (await bitcoinApi.$getTxsForBlock(row.hash, true))
+            .map(tx => transactionUtils.extendMempoolTransaction(tx));
+          if (!transactions.length) {
             throw new Error(`missing transaction data`);
           }
 
