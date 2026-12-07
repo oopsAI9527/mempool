@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, Inject, Input, LOCALE_ID, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { echarts, EChartsOption } from '@app/graphs/echarts';
-import { EMPTY, Observable, Subject } from 'rxjs';
+import { EMPTY, Observable, Subject, of } from 'rxjs';
 import { catchError, map, share, startWith, switchMap, takeUntil, tap } from 'rxjs/operators';
 import { SeoService } from '@app/services/seo.service';
 import { formatNumber } from '@angular/common';
@@ -108,6 +108,18 @@ export class MinFeeRateCdfGraphComponent implements OnInit, OnDestroy {
         this.isLoading = true;
         return this.minFeeRateService.getMinFeeRates$(timespan)
           .pipe(
+            // Withheld days can make the published count fall short of a period that
+            // still spans its calendar range, so the fitted period is fetched, not just
+            // selected. Not through the control: that would save it as the shared preference.
+            switchMap((response) => {
+              const fitted = this.minFeeRateService.fitTimespan(timespan, parseInt(response.headers.get('x-total-count'), 10));
+              if (fitted === timespan) {
+                return of(response);
+              }
+              this.radioGroupForm.controls.dateSpan.setValue(fitted, { emitEvent: false });
+              this.timespan = fitted;
+              return this.minFeeRateService.getMinFeeRates$(fitted);
+            }),
             tap((response) => {
               this.data = response.body || [];
               this.updateChart();
@@ -115,14 +127,8 @@ export class MinFeeRateCdfGraphComponent implements OnInit, OnDestroy {
               this.cd.markForCheck();
             }),
             map((response) => {
-              const dayCount = parseInt(response.headers.get('x-total-count'), 10);
               this.coverageStart = this.minFeeRateService.getCoverageStart(response);
-              const fitted = this.minFeeRateService.fitTimespan(timespan, dayCount);
-              if (fitted !== timespan) {
-                this.radioGroupForm.controls.dateSpan.setValue(fitted, { emitEvent: false });
-                this.timespan = fitted;
-              }
-              return { dayCount };
+              return { dayCount: parseInt(response.headers.get('x-total-count'), 10) };
             }),
             catchError(() => {
               this.data = [];
