@@ -1522,9 +1522,13 @@ class BlocksRepository {
     }
   }
 
+  // Lowest height claimed in the current sweep. Passes resume below it, so blocks that
+  // keep failing are retried on the next sweep instead of reselected straight away.
+  private minFeeRateSweepCursor: number | null = null;
+
   /** Blocks whose persisted metric is older than the current algorithm. */
   /** @asyncSafe */
-  private async $getBlocksNeedingMinFeeRate(limit: number): Promise<{ height: number, hash: string }[]> {
+  private async $getBlocksNeedingMinFeeRate(limit: number, belowHeight: number | null): Promise<{ height: number, hash: string }[]> {
     try {
       const startHeight = await this.$getMinFeeRateStartHeight();
       const [rows]: any[] = await DB.query(`
@@ -1532,11 +1536,12 @@ class BlocksRepository {
         FROM blocks
         WHERE min_fee_rate_version < ${MIN_FEE_RATE_VERSION}
           AND height >= ?
+          AND height < ?
           AND blockTimestamp >= FROM_UNIXTIME(?)
           AND stale = 0
         ORDER BY height DESC
         LIMIT ?
-      `, [startHeight, MIN_FEE_RATE_START_TIMESTAMP, limit]);
+      `, [startHeight, belowHeight ?? Number.MAX_SAFE_INTEGER, MIN_FEE_RATE_START_TIMESTAMP, limit]);
       return rows;
     } catch (e) {
       logger.err(`Cannot get blocks needing min_fee_rate. Reason: ` + (e instanceof Error ? e.message : e));
@@ -1744,8 +1749,9 @@ class BlocksRepository {
       let timer = Date.now() / 1000;
       const startedAt = Date.now() / 1000;
 
-      const batch = await this.$getBlocksNeedingMinFeeRate(MIN_FEE_RATE_BATCH_SIZE);
+      const batch = await this.$getBlocksNeedingMinFeeRate(MIN_FEE_RATE_BATCH_SIZE, this.minFeeRateSweepCursor);
       blocksClaimed = batch.length;
+      this.minFeeRateSweepCursor = batch.length >= MIN_FEE_RATE_BATCH_SIZE ? batch[batch.length - 1].height : null;
       for (const row of batch) {
         try {
           // Both backends, so prevouts and sigop costs are present when sizing the template.
